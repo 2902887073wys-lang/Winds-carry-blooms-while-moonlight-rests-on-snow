@@ -1,0 +1,21 @@
+# Local dev tools
+local-server.js
+server.ps1
+启动网页.bat
+双击打开网页.bat
+
+# Deployment configs (keep for reference, but not needed for GitHub Pages)
+_headers
+netlify.toml
+vercel.json
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editor
+.vscode/
+.idea/
+*.swp
+*.swo
