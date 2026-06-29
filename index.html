@@ -1307,6 +1307,22 @@
   // =====================================================================
   (function() {
     var T = THREE;
+    // ===================== 拦截GLTF异步加载 =====================
+    var __pendingAsyncLoads = 0;
+    window.__pendingAsyncLoads = 0;
+    if (T.GLTFLoader) {
+      var __origGLTFLoad = T.GLTFLoader.prototype.load;
+      T.GLTFLoader.prototype.load = function(url, onLoad, onProgress, onError) {
+        __pendingAsyncLoads++;
+        window.__pendingAsyncLoads = __pendingAsyncLoads;
+        function __oneDone() { if (__pendingAsyncLoads > 0) __pendingAsyncLoads--; window.__pendingAsyncLoads = __pendingAsyncLoads; }
+        return __origGLTFLoad.call(this, url,
+          function(r) { __oneDone(); if (onLoad) onLoad(r); },
+          onProgress,
+          function(e) { __oneDone(); if (onError) onError(e); }
+        );
+      };
+    }
     // ===================== 全局加载追踪 =====================
     var __audioTotal = 0, __audioReady = 0, __audioDone = false;
     function __trackAudio(a, isAuto) {
@@ -6582,8 +6598,9 @@
           }
         }
 
-        // 全部就绪（场景构建 + 音频 + 着色器预热）后显示"进入"按钮
-        var ready = sceneBuildReady && __allAudioReady() && __shaderWarmupDone;
+        // 全部就绪（场景 + 音频 + 着色器 + 模型预加载）后显示"进入"按钮
+        var __modelsDone = (window.__pendingAsyncLoads === undefined || window.__pendingAsyncLoads <= 0);
+        var ready = sceneBuildReady && __allAudioReady() && __shaderWarmupDone && __modelsDone;
         var force = _elapsed > 35000;
         if (!__startBtnShown && _elapsed >= loadingUiIntroDuration && (ready || force)) {
           __startBtnShown = true;
