@@ -7,12 +7,12 @@
     /* ============ Reset & Base ============ */
     *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
     html { scroll-behavior: smooth; }
+    html, html *, html *::before, html *::after { cursor: none !important; }
     body {
       font-family: 'STKaiti', 'KaiTi', 'Noto Serif SC', 'Georgia', serif;
       background: #0a0a14;
       color: #e8e8f0;
       overflow: hidden;
-      cursor: none;
       transition: overflow 0s step-end;
     }
     body.scrollable {
@@ -5627,13 +5627,11 @@
     function initGlowCursor() {
       var cursor = document.getElementById('cursor-glow');
       if (!cursor) return;
-      var x = window.innerWidth / 2, y = window.innerHeight / 2, tx = x, ty = y, visible = false;
-      function tick() {
-        x += (tx - x) * 0.62; y += (ty - y) * 0.62;
-        cursor.style.transform = 'translate3d(' + x + 'px,' + y + 'px,0) translate(-50%,-50%)';
-        requestAnimationFrame(tick);
+      var visible = false;
+      function moveCursor(e) {
+        cursor.style.transform = 'translate3d(' + e.clientX + 'px,' + e.clientY + 'px,0) translate(-50%,-50%)';
+        if (!visible) { visible = true; cursor.style.opacity = '1'; }
       }
-      function moveCursor(e) { tx = e.clientX; ty = e.clientY; if (!visible) { visible = true; cursor.style.opacity = '1'; } }
       window.addEventListener('pointermove', moveCursor, { passive: true });
       document.addEventListener('mouseleave', function() { cursor.style.opacity = '0'; visible = false; });
       document.addEventListener('mousedown', function() { cursor.classList.add('down'); });
@@ -5642,7 +5640,6 @@
         el.addEventListener('mouseenter', function() { cursor.classList.add('active'); });
         el.addEventListener('mouseleave', function() { cursor.classList.remove('active'); });
       });
-      tick();
     }
 
     // ===================== 涓婚鍒囨崲绮掑瓙鐖嗗彂 =====================
