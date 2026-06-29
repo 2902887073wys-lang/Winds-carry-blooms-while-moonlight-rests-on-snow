@@ -724,6 +724,7 @@
       letter-spacing: 0.3em;
       color: rgba(210, 230, 250, 0.85);
       text-shadow: 0 0 20px rgba(160, 200, 230, 0.35);
+      transition: opacity 0.6s ease;
     }
     .phase-word {
       position: absolute; left: 50%; transform: translateX(-50%) translateZ(0);
@@ -746,6 +747,7 @@
       position: relative; display: flex; align-items: center; justify-content: center;
       contain: layout paint style;
       transform: translateZ(0);
+      transition: opacity 0.6s ease;
     }
     .load-icon {
       position: absolute; opacity: 0;
@@ -6476,6 +6478,8 @@
     var sceneReadyTime = 0;
     var loadingCompleteTime = 0;
     var loadingUiReady = false;
+    var __shaderWarmupDone = false;
+    var __bgmStarted = false;
 
     var loadingWrapEl = document.getElementById('loading-wrap');
     var creditRollEl = document.getElementById('credit-roll');
@@ -6564,18 +6568,29 @@
         // 尽早启动后台模型预加载
         if (_elapsed > 500) __startEarlyPreloads();
 
-        // 动态更新加载文字
-        if (sceneBuildReady && !__audioDone && loadingPhaseEl) {
-          var pct = __audioTotal > 0 ? Math.round(__audioReady / __audioTotal * 100) : 0;
-          loadingPhaseEl.innerHTML = '<span style="opacity:0.9;animation:none">准备中… ' + pct + '%</span>';
+        // 音频全部就绪后，尝试在加载页面就开始播放BGM（低音量，用户点击进入后恢复正常音量）
+        if (!__bgmStarted && sceneBuildReady && __allAudioReady()) {
+          __bgmStarted = true;
+          if (window.AudioSystem && window.AudioSystem.unlock) {
+            window.AudioSystem.unlock();
+          }
+          if (window.AudioSystem && window.AudioSystem.setEnabled) {
+            window.AudioSystem.setEnabled(true);
+          }
+          if (window.AudioSystem && window.AudioSystem.startLoops) {
+            window.AudioSystem.startLoops();
+          }
         }
 
-        // 全部就绪后显示"进入"按钮，等待用户点击
-        var ready = sceneBuildReady && __allAudioReady();
+        // 全部就绪（场景构建 + 音频 + 着色器预热）后显示"进入"按钮
+        var ready = sceneBuildReady && __allAudioReady() && __shaderWarmupDone;
         var force = _elapsed > 35000;
         if (!__startBtnShown && _elapsed >= loadingUiIntroDuration && (ready || force)) {
           __startBtnShown = true;
-          if (loadingPhaseEl) loadingPhaseEl.innerHTML = '';
+          // 淡出循环文字和图标，让进入按钮更突出
+          if (loadingPhaseEl) loadingPhaseEl.style.opacity = '0';
+          var iconsEl = document.getElementById('loading-icons');
+          if (iconsEl) iconsEl.style.opacity = '0';
           if (__startBtnEl) {
             __startBtnEl.classList.add('show');
             __startBtnEl.addEventListener('click', __onStartBtnClick, { once: true });
@@ -6757,6 +6772,7 @@
               if (warmupPasses >= maxPasses) {
                 // 恢复隐藏状态
                 for (var i = 0; i < hiddenObjects.length; i++) { hiddenObjects[i].visible = false; }
+                __shaderWarmupDone = true;
                 return;
               }
               renderer.render(scene, camera);
