@@ -6494,7 +6494,9 @@
     var sceneReadyTime = 0;
     var loadingCompleteTime = 0;
     var loadingUiReady = false;
-    var __shaderWarmupDone = false;
+    var __finalWarmupStarted = false;
+    var __finalWarmupDone = false;
+    var __assetsFullyReady = false;
     var __bgmStarted = false;
 
     var loadingWrapEl = document.getElementById('loading-wrap');
@@ -6540,15 +6542,12 @@
 
     function tryStartOpeningAfterLoading() {
       if (sceneBuildDone || !sceneBuildReady) return;
-      var _elapsed = performance.now() - _pageLoadTime;
-      if (_elapsed < loadingUiIntroDuration) return;
       if (loadingVeilEl) loadingVeilEl.classList.add('fade-out');
       sceneBuildDone = true;
       loadingCompleteTime = performance.now();
     }
 
     var _pageLoadTime = performance.now();
-    var loadingUiIntroDuration = 4000;  // 最少展示 4 秒
     var __startBtnShown = false;
     var __startBtnEl = document.getElementById('loading-start-btn');
 
@@ -6577,34 +6576,55 @@
       startCreditRoll();
     }
 
+    // ===================== 最终着色器预热（在所有模型加载完成后执行）=====================
+    function startFinalShaderWarmup(onComplete) {
+      if (!renderer || !scene || !camera) { if (onComplete) onComplete(); return; }
+      if (renderer.compile) { renderer.compile(scene, camera); }
+      var hiddenObjects = [];
+      function collectRoot(r) { if (r && !r.visible) { r.visible = true; hiddenObjects.push(r); } }
+      collectRoot(windMaze.root);
+      collectRoot(flowerPotGame.root);
+      collectRoot(snowShredderGame.root);
+      collectRoot(moonCardGame.root);
+      if (typeof flowerMarket !== 'undefined' && flowerMarket.root) collectRoot(flowerMarket.root);
+      var passes = 0, maxPasses = 10;
+      function doPass() {
+        if (passes >= maxPasses) {
+          for (var i = 0; i < hiddenObjects.length; i++) { hiddenObjects[i].visible = false; }
+          if (onComplete) onComplete();
+          return;
+        }
+        renderer.render(scene, camera);
+        passes++;
+        requestAnimationFrame(doPass);
+      }
+      requestAnimationFrame(doPass);
+    }
+
     function animateLoadingBar(deltaTime) {
       var _elapsed = performance.now() - _pageLoadTime;
 
       if (creditStage === 0) {
-        // 尽早启动后台模型预加载
-        if (_elapsed > 500) __startEarlyPreloads();
+        if (_elapsed > 400) __startEarlyPreloads();
 
-        // 音频全部就绪后，尝试在加载页面就开始播放BGM（低音量，用户点击进入后恢复正常音量）
-        if (!__bgmStarted && sceneBuildReady && __allAudioReady()) {
+        var modelsDone = (window.__pendingAsyncLoads === undefined || window.__pendingAsyncLoads <= 0);
+        var assetsReady = sceneBuildReady && __allAudioReady() && modelsDone;
+
+        if (!__finalWarmupStarted && assetsReady) {
+          __finalWarmupStarted = true;
+          if (window.AudioSystem && window.AudioSystem.unlock) { window.AudioSystem.unlock(); }
+          if (window.AudioSystem && window.AudioSystem.setEnabled) { window.AudioSystem.setEnabled(true); }
+          if (window.AudioSystem && window.AudioSystem.startLoops) { window.AudioSystem.startLoops(); }
           __bgmStarted = true;
-          if (window.AudioSystem && window.AudioSystem.unlock) {
-            window.AudioSystem.unlock();
-          }
-          if (window.AudioSystem && window.AudioSystem.setEnabled) {
-            window.AudioSystem.setEnabled(true);
-          }
-          if (window.AudioSystem && window.AudioSystem.startLoops) {
-            window.AudioSystem.startLoops();
-          }
+          startFinalShaderWarmup(function() {
+            __finalWarmupDone = true;
+            __assetsFullyReady = true;
+          });
         }
 
-        // 全部就绪（场景 + 音频 + 着色器 + 模型预加载）后显示"进入"按钮
-        var __modelsDone = (window.__pendingAsyncLoads === undefined || window.__pendingAsyncLoads <= 0);
-        var ready = sceneBuildReady && __allAudioReady() && __shaderWarmupDone && __modelsDone;
-        var force = _elapsed > 35000;
-        if (!__startBtnShown && _elapsed >= loadingUiIntroDuration && (ready || force)) {
+        var force = _elapsed > 40000;
+        if (!__startBtnShown && __assetsFullyReady && _elapsed >= 3000 || force) {
           __startBtnShown = true;
-          // 淡出循环文字和图标，让进入按钮更突出
           if (loadingPhaseEl) loadingPhaseEl.style.opacity = '0';
           var iconsEl = document.getElementById('loading-icons');
           if (iconsEl) iconsEl.style.opacity = '0';
@@ -6621,7 +6641,6 @@
           finishCreditRoll();
         }
       }
-      // opening triggered by finishCreditRoll setTimeout only
     }
 
     var backgroundPreloadState = { scheduled: false, wind: false, moon: false, snow: false, flower: false };
@@ -6767,37 +6786,7 @@
           sceneBuildReady = true;
           sceneReadyTime = performance.now();
           updateLoadingBar(1.0, '月圆了');
-
-          // ===== 着色器预热：在加载页遮盖下预编译全部 WebGL 着色器 =====
-          // 避免首次渲染时 JIT 编译导致的开头卡顿
-          (function warmupShaders() {
-            if (!renderer || !scene || !camera) return;
-            // 强制 Three.js 预编译场景中所有材质着色器
-            if (renderer.compile) {
-              renderer.compile(scene, camera);
-            }
-            // 临时显示预加载的隐藏对象，确保它们的着色器也被编译
-            var hiddenObjects = [];
-            if (windMaze.root && !windMaze.root.visible) { windMaze.root.visible = true; hiddenObjects.push(windMaze.root); }
-            if (flowerPotGame.root && !flowerPotGame.root.visible) { flowerPotGame.root.visible = true; hiddenObjects.push(flowerPotGame.root); }
-            if (snowShredderGame.root && !snowShredderGame.root.visible) { snowShredderGame.root.visible = true; hiddenObjects.push(snowShredderGame.root); }
-            if (moonCardGame.root && !moonCardGame.root.visible) { moonCardGame.root.visible = true; hiddenObjects.push(moonCardGame.root); }
-            // 多次预渲染确保所有着色器变体都被编译
-            var warmupPasses = 0;
-            var maxPasses = 6;
-            function doPass() {
-              if (warmupPasses >= maxPasses) {
-                // 恢复隐藏状态
-                for (var i = 0; i < hiddenObjects.length; i++) { hiddenObjects[i].visible = false; }
-                __shaderWarmupDone = true;
-                return;
-              }
-              renderer.render(scene, camera);
-              warmupPasses++;
-              requestAnimationFrame(doPass);
-            }
-            requestAnimationFrame(doPass);
-          })();
+          // 着色器预热延后：等所有模型加载完成后再执行
         }}
       ];
 
